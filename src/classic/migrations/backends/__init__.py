@@ -53,6 +53,11 @@ except ImportError:
     pass
 else:
     PyMSSQLBackend = _PyMSSQLBackend
+    from classic.migrations.backends.mssql_sql_editor_dialect import (
+        MSSQLSQLEditorDialectBackend,
+    )
+
+    Backend.implementations["mssql_sql_editor_dialect"] = MSSQLSQLEditorDialectBackend
 
 __all__ = [
     "Backend",

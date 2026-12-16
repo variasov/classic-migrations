@@ -590,3 +590,13 @@ checkout и не позволяют смонтировать каталог из
 * ``1`` — ошибка конфигурации, библиотеки или драйвера БД, либо команда не
   указана;
 * ``2`` — неверные аргументы командной строки (ошибки парсера argparse).
+
+SQL Server: editor-style batches
+--------------------------------
+
+Select ``DATABASE_DRIVER=mssql_sql_editor_dialect`` to execute SQL Server
+scripts separated by ``GO`` (including ``GO N``, 1–10000 repetitions).
+Install the existing ``pymssql`` extra. The original ``pymssql`` backend
+remains unchanged. SQLCMD commands and block comments spanning a GO
+separator line are not supported. Apply, rollback and hooks use the
+same batch parser. Transaction management is unchanged.

@@ -101,6 +101,15 @@ def parse_metadata_from_sql_comments(
     return directives, lineending.join(sql)
 
 
+class SQLStatements(list[str]):
+    """Legacy statements with the original file text retained for backends."""
+
+    def __init__(self, statements: list[str], source: str) -> None:
+        """Store the parsed statements and their original source."""
+        super().__init__(statements)
+        self.source = source
+
+
 def read_sql(
     path: str,
     *,
@@ -109,9 +118,10 @@ def read_sql(
     """Read ``path``, returning its directives and SQL statements."""
     directives: DirectivesType = {}
     statements: list[str] = []
+    text = ""
     sql_path = Path(path)
     if sql_path.exists():
-        with sql_path.open(encoding="UTF-8") as f:  # pragma: no mutate
+        with sql_path.open(encoding="utf-8-sig") as f:  # pragma: no mutate
             text = f.read()
         # sqlparse strips leading whitespace; keep line numbers true to the file.
         skipped = text[: len(text) - len(text.lstrip())]
@@ -126,7 +136,7 @@ def read_sql(
             )
             statements[0] = sql
     statements = [s for s in statements if s.strip()]
-    return directives, statements
+    return directives, SQLStatements(statements, text)
 
 
 def _parse_transactional(

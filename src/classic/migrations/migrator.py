@@ -257,26 +257,28 @@ class Migrator:
 
     def _apply_one(self, migration: Migration) -> None:
         backend = self._require_backend()
+        statements = backend.prepare_statements(migration.apply_statements)
         logger.debug(
             "Applying %s: %d statement(s), transactional=%s",
             migration.id,
-            len(migration.apply_statements),
+            len(statements),
             self._effective_transactional(migration),
         )
         if self._effective_transactional(migration):
             with backend.transaction():
-                for stmt in migration.apply_statements:
+                for stmt in statements:
                     self._execute_statement(stmt)
                 backend.mark(migration.id, STATUS_APPLIED)
         else:
             backend.mark(migration.id, STATUS_PENDING)
-            for stmt in migration.apply_statements:
+            for stmt in statements:
                 self._execute_statement(stmt)
             backend.mark(migration.id, STATUS_APPLIED)
 
     def _rollback_one(self, migration: Migration) -> None:
         backend = self._require_backend()
-        if not migration.rollback_statements:
+        statements = backend.prepare_statements(migration.rollback_statements)
+        if not statements:
             logger.warning(
                 "Migration %s has no rollback file; only marking it as rolled back",
                 migration.id,
@@ -286,34 +288,31 @@ class Migrator:
         logger.debug(
             "Rolling back %s: %d statement(s), transactional=%s",
             migration.id,
-            len(migration.rollback_statements),
+            len(statements),
             self._effective_transactional(migration, for_rollback=True),
         )
         if self._effective_transactional(migration, for_rollback=True):
             with backend.transaction():
-                for stmt in migration.rollback_statements:
+                for stmt in statements:
                     self._execute_statement(stmt)
                 backend.mark(migration.id, STATUS_ROLLED_BACK)
         else:
             backend.mark(migration.id, STATUS_PENDING)
-            for stmt in migration.rollback_statements:
+            for stmt in statements:
                 self._execute_statement(stmt)
             backend.mark(migration.id, STATUS_ROLLED_BACK)
 
     def _execute_statement(self, stmt: str) -> None:
         backend = self._require_backend()
         logger.debug("Executing SQL: %s", stmt)
-        cursor = backend.cursor()
-        try:
-            cursor.execute(stmt)
-        finally:
-            cursor.close()
+        backend.execute_statement(stmt)
 
     def _run_hooks(self, hooks: HookList) -> None:
         backend = self._require_backend()
         for hook in hooks:
             hook.load()
-            if not hook.statements:
+            statements = backend.prepare_statements(hook.statements)
+            if not statements:
                 logger.debug(
                     "Skipping empty hook %s (%s)", hook.name, hook.path
                 )  # pragma: no mutate
@@ -322,11 +321,7 @@ class Migrator:
                 "Running hook %s (%s): %d statement(s)",
                 hook.name,
                 hook.path,
-                len(hook.statements),
+                len(statements),
             )
-            for stmt in hook.statements:
-                cursor = backend.cursor()
-                try:
-                    cursor.execute(stmt)
-                finally:
-                    cursor.close()
+            for stmt in statements:
+                backend.execute_statement(stmt)
