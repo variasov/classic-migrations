@@ -289,7 +289,7 @@ class TestPyMSSQLLifecycle:
             db_pass=_env_value("password"),
             migration_table="migrations_it",
         )
-        migrations = MigrationsCollection(str(source))
+        migrations = MigrationsCollection(str(source), driver="pymssql")
 
         try:
             with db:

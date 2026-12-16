@@ -1,3 +1,4 @@
+# Modified: SQL Server GO batch support.
 # Copyright 2026 Sergey Variasov
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -29,6 +30,7 @@ from classic.migrations.backends.base import (
     STATUS_ROLLED_BACK,
     Backend,
 )
+from classic.migrations.exceptions import BadMigration
 from classic.migrations.migrations import Hook, Migration
 
 logger = getLogger("classic.migrations")
@@ -188,6 +190,8 @@ class Migrator:
         With ``fake=True`` only one ``APPLIED`` history event is recorded
         per migration, without any migration SQL or hooks.
         """
+        if not fake:
+            self._check_mssql_parser(migrations, hooks)
         if fake:
             logger.warning("Fake mode: only history records will be written")
         elif migrations:
@@ -219,6 +223,8 @@ class Migrator:
         With ``fake=True`` only one ``ROLLED_BACK`` history event is recorded
         per migration, without any migration SQL or hooks.
         """
+        if not fake:
+            self._check_mssql_parser(migrations, hooks)
         if fake:
             logger.warning("Fake mode: only history records will be written")
         elif migrations:
@@ -241,6 +247,17 @@ class Migrator:
     # ------------------------------------------------------------------
     # Execution helpers
     # ------------------------------------------------------------------
+    def _check_mssql_parser(
+        self, migrations: MigrationList, hooks: dict[str, HookList]
+    ) -> None:
+        if self._driver != "pymssql":
+            return
+        for item in [*migrations, *(h for group in hooks.values() for h in group)]:
+            if item.driver != "pymssql":
+                raise BadMigration(
+                    "Use MigrationsCollection(..., driver='pymssql') for SQL Server"
+                )
+
     def _effective_transactional(
         self,
         migration: Migration,
@@ -306,11 +323,14 @@ class Migrator:
         cursor = backend.cursor()
         try:
             cursor.execute(stmt)
+            if self._driver == "pymssql":
+                while cursor.nextset():
+                    pass
         finally:
             cursor.close()
 
     def _run_hooks(self, hooks: HookList) -> None:
-        backend = self._require_backend()
+        self._require_backend()
         for hook in hooks:
             hook.load()
             if not hook.statements:
@@ -325,8 +345,4 @@ class Migrator:
                 len(hook.statements),
             )
             for stmt in hook.statements:
-                cursor = backend.cursor()
-                try:
-                    cursor.execute(stmt)
-                finally:
-                    cursor.close()
+                self._execute_statement(stmt)
