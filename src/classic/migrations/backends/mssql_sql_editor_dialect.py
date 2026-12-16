@@ -1,3 +1,18 @@
+# Copyright 2015 Oliver Cope
+# Copyright 2026 Sergey Variasov
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 """SQL Server batch splitting, independent of the database driver.
 
 Original implementation for Classic Migrations; no upstream code copied.
@@ -5,6 +20,10 @@ Original implementation for Classic Migrations; no upstream code copied.
 from __future__ import annotations
 
 import re
+
+from classic.migrations.backends.pymssql import PyMSSQLBackend
+from classic.migrations.exceptions import BadMigration
+from classic.migrations.migrations import SQLStatements
 
 _GO = re.compile(r'^[ \t]*go(?=$|[ \t\r\n;+-]|/\*|--)', re.I | re.ASCII)
 _COUNT = re.compile(r'[0-9]+', re.ASCII)
@@ -127,3 +146,30 @@ def split_mssql_batches(sql: str) -> list[str]:
     if has_sql:
         batches.append(''.join(lines))
     return batches
+
+
+class MSSQLSQLEditorDialectBackend(PyMSSQLBackend):
+    """Opt-in SQL Server backend for editor-style GO-delimited scripts."""
+
+    def prepare_statements(self, statements: list[str]) -> list[str]:
+        """Split original source into batches, never reconstruct split SQL."""
+        try:
+            if isinstance(statements, SQLStatements):
+                return split_mssql_batches(statements.source)
+            return [
+                batch
+                for statement in statements
+                for batch in split_mssql_batches(statement)
+            ]
+        except BatchSyntaxError as exc:
+            raise BadMigration(str(exc)) from exc
+
+    def execute_statement(self, sql: str) -> None:
+        """Execute one batch and consume all results to detect late errors."""
+        cursor = self.cursor()
+        try:
+            cursor.execute(sql)
+            while cursor.nextset():
+                pass
+        finally:
+            cursor.close()

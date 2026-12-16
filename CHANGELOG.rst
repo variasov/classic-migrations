@@ -1,8 +1,6 @@
 Changelog
 =========
 
-* SQL Server: поддержка GO и GO N в миграциях, rollback и hooks.
-
 3.0.0 (unreleased)
 ------------------
 

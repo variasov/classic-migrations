@@ -1,4 +1,3 @@
-# Modified: SQL Server GO batch support.
 # Copyright 2015 Oliver Cope
 # Copyright 2026 Sergey Variasov
 #
@@ -32,7 +31,6 @@ from typing import TYPE_CHECKING
 import sqlparse
 
 from classic.migrations import exceptions
-from classic.migrations.mssql_splitter import BatchSyntaxError, split_mssql_batches
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -103,28 +101,27 @@ def parse_metadata_from_sql_comments(
     return directives, lineending.join(sql)
 
 
+class SQLStatements(list[str]):
+    """Legacy statements with the original file text retained for backends."""
+
+    def __init__(self, statements: list[str], source: str) -> None:
+        """Store the parsed statements and their original source."""
+        super().__init__(statements)
+        self.source = source
+
+
 def read_sql(
     path: str,
     *,
     check_typos: bool = True,
-    driver: str | None = None,
 ) -> tuple[DirectivesType, list[str]]:
     """Read ``path``, returning its directives and SQL statements."""
     directives: DirectivesType = {}
     statements: list[str] = []
+    text = ""
     sql_path = Path(path)
-    if sql_path.exists() and driver == "pymssql":
-        with sql_path.open(encoding="utf-8-sig", newline="") as f:
-            text = f.read()
-        directives, _sql = parse_metadata_from_sql_comments(
-            text, path, check_typos=check_typos
-        )
-        try:
-            return directives, split_mssql_batches(text)
-        except BatchSyntaxError as exc:
-            raise exceptions.BadMigration(f"{path}: {exc}") from exc
     if sql_path.exists():
-        with sql_path.open(encoding="UTF-8") as f:  # pragma: no mutate
+        with sql_path.open(encoding="utf-8-sig") as f:  # pragma: no mutate
             text = f.read()
         # sqlparse strips leading whitespace; keep line numbers true to the file.
         skipped = text[: len(text) - len(text.lstrip())]
@@ -139,7 +136,7 @@ def read_sql(
             )
             statements[0] = sql
     statements = [s for s in statements if s.strip()]
-    return directives, statements
+    return directives, SQLStatements(statements, text)
 
 
 def _parse_transactional(
@@ -166,14 +163,11 @@ def _parse_transactional(
 class Migration:
     """A single migration file with its directives and SQL statements."""
 
-    def __init__(
-        self, id: str, path: str, source_dir: str | None = None, *, driver: str | None = None
-    ) -> None:
+    def __init__(self, id: str, path: str, source_dir: str | None = None) -> None:
         """Initialize a migration with its id and SQL file path."""
         self.id = id
         self.path = path
         self.source_dir = source_dir
-        self.driver = driver
         self.depends: set[str] = set()  # pragma: no mutate
         self.transactional: bool | None = None  # pragma: no mutate
         self.rollback_transactional: bool | None = None  # pragma: no mutate
@@ -190,8 +184,8 @@ class Migration:
         if self._loaded:
             return
 
-        directives, statements = read_sql(self.path, driver=self.driver)
-        rb_directives, rollback_statements = read_sql(self.rollback_path(), driver=self.driver)
+        directives, statements = read_sql(self.path)
+        rb_directives, rollback_statements = read_sql(self.rollback_path())
 
         # Ids are file names without ".sql", so they never contain commas or
         # whitespace: both separate ids, and several lines are merged.
@@ -238,10 +232,9 @@ class Migration:
 class Hook:
     """A hook SQL file executed before or after apply/rollback."""
 
-    def __init__(self, name: str, path: str, *, driver: str | None = None) -> None:
+    def __init__(self, name: str, path: str) -> None:
         """Initialize a hook with its name and SQL file path."""
         self.name = name
-        self.driver = driver
         self.path = path
         self.statements: list[str] = []  # pragma: no mutate
         self._loaded = False  # pragma: no mutate
@@ -252,7 +245,7 @@ class Hook:
             return
         # Directives are meaningless in hooks: ignore them, typos included.
         _directives, statements = read_sql(
-            self.path, check_typos=False, driver=self.driver
+            self.path, check_typos=False
         )  # pragma: no mutate
         self.statements = statements
         self._loaded = True  # pragma: no mutate
@@ -264,15 +257,12 @@ class MigrationsCollection:
     def __init__(
         self,
         sources: str | os.PathLike[str] | Iterable[str | os.PathLike[str]],
-        *,
-        driver: str | None = None,
     ) -> None:
         """Initialize a collection for the given source directories.
 
         ``sources`` is a single path (``str`` or ``os.PathLike``) or an
         iterable of paths. Each path may be a glob pattern.
         """
-        self.driver = driver
         if isinstance(sources, (str, os.PathLike)):
             self.sources: list[str] = [os.fspath(sources)]
         else:
@@ -314,7 +304,6 @@ class MigrationsCollection:
                     basename,
                     str(filename),
                     source_dir=str(directory),
-                    driver=self.driver,
                 )
         migrations_list = list(migrations.values())
         for m in migrations.values():
@@ -327,7 +316,7 @@ class MigrationsCollection:
             for name in HOOK_NAMES:
                 path = Path(directory) / f"{name}.sql"
                 if path.is_file():
-                    hooks[name].append(Hook(name, str(path), driver=self.driver))
+                    hooks[name].append(Hook(name, str(path)))
         return hooks
 
     def _topological(self, migrations: Iterable[Migration]) -> list[Migration]:

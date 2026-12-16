@@ -303,6 +303,18 @@ class Backend:
             "Native session locking is not implemented for this backend",
         )
 
+    def prepare_statements(self, statements: list[str]) -> list[str]:
+        """Prepare loaded statements for this backend (unchanged by default)."""
+        return statements
+
+    def execute_statement(self, sql: str) -> None:
+        """Execute a migration statement and close its cursor."""
+        cursor = self.cursor()
+        try:
+            cursor.execute(sql)
+        finally:
+            cursor.close()
+
     def execute(self, sql: str, params: Any = None) -> Any:
         """Execute ``sql`` and return the cursor."""
         cursor = self.cursor()

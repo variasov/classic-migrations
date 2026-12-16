@@ -1,4 +1,3 @@
-# Modified: SQL Server GO batch support.
 # Copyright 2015 Oliver Cope
 # Copyright 2026 Sergey Variasov
 #
@@ -183,7 +182,7 @@ class CLI:
         sources = settings.sources_list
         if not sources:
             raise _ConfigError("SOURCES is not set")
-        return MigrationsCollection(sources=sources, driver=settings.DATABASE_DRIVER)
+        return MigrationsCollection(sources=sources)
 
     def _make_migrator(self) -> Migrator:
         """Создать мигратор на основе настроек окружения."""

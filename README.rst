@@ -4,17 +4,6 @@ classic-migrations
 
 Библиотека SQL-миграций для баз данных. Миграции — это обычные ``.sql`` файлы.
 
-Поддержка GO в SQL Server
--------------------------
-
-При ``DATABASE_DRIVER=pymssql`` CLI разделяет SQL-файлы на batches по
-``GO`` (без учёта регистра), включая ``GO N`` (1–10000 повторений).
-Точки с запятой внутри batch сохраняются. Строки, идентификаторы и
-вложенные комментарии учитываются. Комментарии, пересекающие строку GO,
-и директивы SQLCMD не поддерживаются. Правила транзакций не изменены.
-Для Python API укажите ``driver="pymssql"`` в ``MigrationsCollection``
-(или непосредственно в ``Migration`` и ``Hook``).
-
 Требования
 ----------
 
@@ -601,3 +590,13 @@ checkout и не позволяют смонтировать каталог из
 * ``1`` — ошибка конфигурации, библиотеки или драйвера БД, либо команда не
   указана;
 * ``2`` — неверные аргументы командной строки (ошибки парсера argparse).
+
+SQL Server: editor-style batches
+--------------------------------
+
+Select ``DATABASE_DRIVER=mssql_sql_editor_dialect`` to execute SQL Server
+scripts separated by ``GO`` (including ``GO N``, 1–10000 repetitions).
+Install the existing ``pymssql`` extra. The original ``pymssql`` backend
+remains unchanged. SQLCMD commands and block comments spanning a GO
+separator line are not supported. Apply, rollback and hooks use the
+same batch parser. Transaction management is unchanged.

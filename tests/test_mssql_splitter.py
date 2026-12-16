@@ -1,6 +1,9 @@
 import pytest
 
-from classic.migrations.mssql_splitter import BatchSyntaxError, split_mssql_batches as split
+from classic.migrations.backends.mssql_sql_editor_dialect import (
+    BatchSyntaxError,
+    split_mssql_batches as split,
+)
 
 
 @pytest.mark.parametrize("nl", ["\n", "\r\n", "\r"])
